@@ -13,6 +13,8 @@ export interface Repo {
   getCampaign(id: string): Promise<Campaign | null>;
   listCampaigns(limit?: number): Promise<Campaign[]>;
   listActiveCampaigns(): Promise<Campaign[]>;
+  /** Atomically mark an active campaign completed; true only for the caller that wins. */
+  claimCampaignForSummary(id: string): Promise<boolean>;
   insertInvitations(rows: Partial<Invitation>[]): Promise<Invitation[]>;
   listInvitations(campaignId: string): Promise<Invitation[]>;
   getInvitation(id: string): Promise<Invitation | null>;
@@ -46,6 +48,19 @@ class SupabaseRepo implements Repo {
     return this.check(
       await this.sb.from("glowleaf_campaigns").select().order("created_at", { ascending: false }).limit(limit)
     ) as Campaign[];
+  }
+  async claimCampaignForSummary(id: string) {
+    const now = new Date().toISOString();
+    const data = this.check(
+      await this.sb
+        .from("glowleaf_campaigns")
+        .update({ status: "completed", summary_sent_at: now, completed_at: now })
+        .eq("id", id)
+        .eq("status", "active")
+        .is("summary_sent_at", null)
+        .select("id")
+    ) as { id: string }[];
+    return data.length === 1;
   }
   async listActiveCampaigns() {
     return this.check(await this.sb.from("glowleaf_campaigns").select().eq("status", "active")) as Campaign[];
@@ -128,6 +143,13 @@ class MemoryRepo implements Repo {
   }
   async listCampaigns(limit = 25) {
     return [...this.campaigns].reverse().slice(0, limit);
+  }
+  async claimCampaignForSummary(id: string) {
+    const c = this.campaigns.find((x) => x.id === id);
+    if (!c || c.status !== "active" || c.summary_sent_at) return false;
+    const now = new Date().toISOString();
+    Object.assign(c, { status: "completed", summary_sent_at: now, completed_at: now });
+    return true;
   }
   async listActiveCampaigns() {
     return this.campaigns.filter((c) => c.status === "active").map((c) => ({ ...c }));

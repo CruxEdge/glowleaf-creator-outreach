@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { emailMode } from "@/lib/email";
 import { timers } from "@/lib/engine";
 import { json } from "@/lib/http";
+import { FALLBACK_MODELS } from "@/lib/ai";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,10 @@ export async function GET(req: NextRequest) {
     if (process.env.OPENROUTER_API_KEY) {
       try {
         const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } });
-        out.openrouter = r.ok ? "key ok" : `HTTP ${r.status}`;
+        const m = await fetch("https://openrouter.ai/api/v1/models");
+        const ids = new Set(((await m.json()) as { data?: { id: string }[] }).data?.map((x) => x.id) || []);
+        const want = [process.env.OPENROUTER_MODEL || "", ...FALLBACK_MODELS].filter(Boolean);
+        out.openrouter = { key: r.ok ? "ok" : `HTTP ${r.status}`, models: Object.fromEntries(want.map((w) => [w, ids.has(w)])) };
       } catch (e) {
         out.openrouter = { error: (e as Error).message };
       }

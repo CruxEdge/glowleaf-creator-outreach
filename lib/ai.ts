@@ -26,6 +26,8 @@ If they say yes but name a fee higher than the one on offer, intent is "counter"
 If they say yes and name a fee equal to or lower than the one on offer, intent is "accept" with that fee.
 If they both decline and ask not to be contacted, intent is "opt_out".`;
 
+export const FALLBACK_MODELS = ["google/gemini-2.5-flash", "anthropic/claude-haiku-4.5", "openai/gpt-4.1-mini"];
+
 export async function analyzeReply(inv: Invitation, replyText: string): Promise<ReplyAnalysis> {
   const key = process.env.OPENROUTER_API_KEY;
   if (key) {
@@ -40,9 +42,9 @@ export async function analyzeReply(inv: Invitation, replyText: string): Promise<
         },
         signal: AbortSignal.timeout(20000),
         body: JSON.stringify({
-          model: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini",
+          // Primary model plus fallbacks (OpenRouter tries them in order).
+          models: [process.env.OPENROUTER_MODEL, ...FALLBACK_MODELS].filter((m, i, a): m is string => !!m && a.indexOf(m) === i).slice(0, 3),
           temperature: 0,
-          response_format: { type: "json_object" },
           messages: [
             { role: "system", content: SYSTEM },
             {
@@ -57,10 +59,11 @@ export async function analyzeReply(inv: Invitation, replyText: string): Promise<
           ],
         }),
       });
-      if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
       const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
       const content = data.choices?.[0]?.message?.content || "";
-      const parsed = JSON.parse(content.replace(/^```(?:json)?|```$/g, "").trim());
+      const jsonText = content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
+      const parsed = JSON.parse(jsonText);
       return normalise(parsed, "ai");
     } catch (err) {
       console.error("AI analysis failed, using fallback rules:", (err as Error).message);

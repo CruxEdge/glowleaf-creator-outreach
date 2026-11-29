@@ -284,11 +284,8 @@ export async function maybeFinishCampaign(campaignId: string): Promise<boolean> 
   const invs = await repo.listInvitations(campaignId);
   if (invs.some((i) => i.state !== "final")) return false;
 
-  // Claim the campaign first so the summary is only sent once.
-  const claimedAt = nowIso();
-  await repo.updateCampaign(campaignId, { status: "completed", summary_sent_at: claimedAt, completed_at: claimedAt });
-  const again = await repo.getCampaign(campaignId);
-  if (!again || again.summary_sent_at !== claimedAt) return false;
+  // Claim the campaign first (atomic) so the summary is only sent once.
+  if (!(await repo.claimCampaignForSummary(campaignId))) return false;
 
   const byManager = new Map<string, Invitation[]>();
   for (const i of invs) {
