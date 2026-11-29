@@ -1,14 +1,39 @@
+import { NextRequest } from "next/server";
 import { emailMode } from "@/lib/email";
 import { timers } from "@/lib/engine";
 import { json } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
-export async function GET() {
-  return json({
+
+/** Mode check. ?deep=1 also checks connectivity to Resend and OpenRouter (no secrets returned). */
+export async function GET(req: NextRequest) {
+  const out: Record<string, unknown> = {
     ok: true,
     email_mode: emailMode(),
-    ai: process.env.OPENROUTER_API_KEY ? "openrouter" : "fallback-rules",
+    email_from: process.env.EMAIL_FROM || null,
+    inbound_domain: process.env.INBOUND_DOMAIN || null,
+    ai: process.env.OPENROUTER_API_KEY ? `openrouter:${process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini"}` : "fallback-rules",
     database: process.env.SUPABASE_URL ? "supabase" : "memory",
     timers_minutes: timers(),
-  });
+  };
+  if (req.nextUrl.searchParams.get("deep") === "1") {
+    if (process.env.RESEND_API_KEY) {
+      try {
+        const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+        const d = (await r.json()) as { data?: { name: string; status: string; capabilities?: unknown; region?: string }[]; message?: string };
+        out.resend = r.ok ? (d.data || []).map((x) => ({ name: x.name, status: x.status, capabilities: x.capabilities })) : { error: d.message || r.status };
+      } catch (e) {
+        out.resend = { error: (e as Error).message };
+      }
+    }
+    if (process.env.OPENROUTER_API_KEY) {
+      try {
+        const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } });
+        out.openrouter = r.ok ? "key ok" : `HTTP ${r.status}`;
+      } catch (e) {
+        out.openrouter = { error: (e as Error).message };
+      }
+    }
+  }
+  return json(out);
 }
