@@ -10,10 +10,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4effe" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d0628" },
-  ],
+  themeColor: "#070707",
 };
 
 // Apply a saved theme before paint so there's no flash.

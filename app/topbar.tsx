@@ -8,7 +8,7 @@ export default function TopBar() {
 
   useEffect(() => {
     const saved = document.documentElement.getAttribute("data-theme") as "light" | "dark" | null;
-    setTheme(saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+    setTheme(saved === "light" ? "light" : "dark");
   }, []);
 
   function toggle() {

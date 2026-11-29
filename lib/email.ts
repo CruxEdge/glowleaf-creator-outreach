@@ -133,7 +133,7 @@ function replyButtons(inv: Invitation, subject: string, yes: { label: string; bo
   const re = `Re: ${subject}`;
   const list = [{ label: yes.label, href: mailto(to, re, yes.body), primary: true }];
   if (no) list.push({ label: "Not this time", href: mailto(to, re, "Thanks, but I'll pass on this one."), primary: false });
-  return buttons(list) + `<p style="margin:0 0 20px;font:13px/1.5 -apple-system,Segoe UI,sans-serif;color:#6b5f92;">Or just hit reply in your own words. A one-line answer is enough.</p>`;
+  return buttons(list) + `<p style="margin:0 0 20px;font:13px/1.5 -apple-system,Segoe UI,sans-serif;color:#7a6c4d;">Or just hit reply in your own words. A one-line answer is enough.</p>`;
 }
 const creatorMail = (inv: Invitation, kicker: string, preheader: string, body: string) =>
   layout({ audience: "creator", kicker, preheader, inviteId: inv.invite_id, body });
@@ -202,7 +202,7 @@ export const templates = {
       html: creatorMail(inv, "Our best offer", `Our final offer is ${inr(inv.max_fee)}.`,
         badge("Final offer", "brand") + h(`Our best offer for you`) +
         p(`Thank you for coming back with ${inrH(asked)}, ${esc(first(inv))}. We really value your work, but that's above our budget for this campaign.`) +
-        facts([["You asked for", `<s style="color:#6b5f92;">${inrH(asked)}</s>`], ["Our final offer", inrH(inv.max_fee), true]]) +
+        facts([["You asked for", `<s style="color:#7a6c4d;">${inrH(asked)}</s>`], ["Our final offer", inrH(inv.max_fee), true]]) +
         p(`This is the most we can offer for this campaign. Does it work for you?`) +
         replyButtons(inv, subject, { label: `Accept ${inr(inv.max_fee)}`, body: `Okay, I accept ${inr(inv.max_fee)}.` }) +
         signH),
@@ -285,7 +285,7 @@ export const templates = {
           ["Standard / max", `${inrH(inv.standard_fee)} / ${inrH(inv.max_fee)}`],
           ["Fee status", esc(feeNote)],
         ]) +
-        `<div style="font:600 11px/1.4 -apple-system,Segoe UI,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#6b5f92;margin:0 0 8px;">Creator's reply</div>` +
+        `<div style="font:600 11px/1.4 -apple-system,Segoe UI,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7a6c4d;margin:0 0 8px;">Creator's reply</div>` +
         quote(creatorText) +
         p(`The system has <b>neither agreed to nor refused</b> this request, and has told the creator you'll be in touch. Reply to them directly to decide.`) +
         buttons([{ label: `Reply to ${(inv.creator_name || "creator").split(" ")[0]}`, href: `mailto:${inv.creator_email}?subject=${encodeURIComponent(`Re: [${inv.invite_id}] ${camp(inv)}`)}`, primary: true }]),
@@ -312,7 +312,7 @@ export const templates = {
           summaryTable(lines) +
           (total ? p(`Total committed: <b style="font-family:'IBM Plex Mono',monospace;">${inrH(total)}</b>`) : "") +
           (n("ESCALATED") ? callout(`${n("ESCALATED")} invitation(s) need your decision. Look for the <b>ESCALATION</b> emails.`, "mid") : "") +
-          `<div style="font:600 11px/1.4 -apple-system,Segoe UI,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#6b5f92;margin:0 0 8px;">Plain lines</div>` +
+          `<div style="font:600 11px/1.4 -apple-system,Segoe UI,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7a6c4d;margin:0 0 8px;">Plain lines</div>` +
           codeBlock(lines),
       }),
     };
