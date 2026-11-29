@@ -27,6 +27,12 @@ export async function GET(req: NextRequest) {
         out.resend = { error: (e as Error).message };
       }
     }
+    const emailId = req.nextUrl.searchParams.get("email");
+    if (emailId && /^[0-9a-f-]{36}$/i.test(emailId) && process.env.RESEND_API_KEY) {
+      const r = await fetch(`https://api.resend.com/emails/${emailId}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
+      const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      out.email_status = { http: r.status, last_event: d.last_event, to: d.to, from: d.from, created_at: d.created_at, message: d.message };
+    }
     if (process.env.OPENROUTER_API_KEY) {
       try {
         const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } });
