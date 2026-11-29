@@ -42,45 +42,48 @@ const actors: { name: string; role: string; cells: (string | null)[] }[] = [
 export default function HowItWorks() {
   return (
     <>
-      <h1>How it works</h1>
-      <p className="lead">
-        Component map from trigger to output. Checking and deciding (Processing) are kept separate from the AI. The AI
-        only reads what a creator said, and code decides the fee, so the approved max can never be exceeded.
-      </p>
-      <div className="card" style={{ overflowX: "auto", padding: 0 }}>
-        <table style={{ minWidth: 900 }}>
-          <thead>
-            <tr>
-              <th style={{ width: 170 }}>Actor</th>
-              {stages.map((s, i) => (
-                <th key={s}>{i + 1}. {s}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {actors.map((a) => (
-              <tr key={a.name}>
-                <td>
-                  <b>{a.name}</b>
-                  <div className="muted" style={{ fontSize: 12 }}>{a.role}</div>
-                </td>
-                {a.cells.map((c, i) => (
-                  <td key={i} style={{ fontSize: 13, background: c ? (c.startsWith("★") ? "#fdf1dc" : "#f3f8f5") : undefined }}>
-                    {c || ""}
-                  </td>
+      <section className="hero">
+        <span className="eyebrow">● Component map</span>
+        <h1>AI reads. <span className="grad-text">Code decides.</span></h1>
+        <p className="lead">
+          From trigger to output, each actor's steps in its own row. Checking and deciding (Processing) are kept apart
+          from the AI, which only reads what a creator said, so the approved max can never be exceeded.
+        </p>
+      </section>
+      <div className="glass flush rise">
+        <div className="tablewrap">
+          <table className="map" style={{ minWidth: 960 }}>
+            <thead>
+              <tr>
+                <th scope="col" style={{ width: 180 }}>Actor</th>
+                {stages.map((s, i) => (
+                  <th scope="col" key={s}><span className="num">{i + 1}</span> · {s}</th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {actors.map((a) => (
+                <tr key={a.name}>
+                  <th scope="row" style={{ textTransform: "none", letterSpacing: 0, fontSize: 14, color: "var(--ink)" }}>
+                    {a.name}
+                    <div className="sub" style={{ fontWeight: 400 }}>{a.role}</div>
+                  </th>
+                  {a.cells.map((c, i) => (
+                    <td key={i} className={c ? (c.startsWith("★") ? "gate" : "on") : undefined}>{c || ""}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <h2>API (for automated testing)</h2>
-      <div className="card" style={{ fontSize: 14, lineHeight: 1.7 }}>
+      <h2 className="section">API (for automated testing)</h2>
+      <div className="glass card rise d1 api">
         <div><code>POST /api/campaigns</code>: upload the roster as <code>multipart/form-data</code> with field <code>file</code> (.xlsx in the template format). Also accepts a raw .xlsx body or JSON <code>{"{ creators: [...], invitations: [...] }"}</code>. Returns <code>201</code> with <code>campaign_id</code>, or <code>400</code> with <code>errors[]</code> (nothing sent to creators).</div>
         <div><code>GET /api/campaigns/:id</code>: invitations, email log and summary lines. Add <code>?format=text</code> for plain <code>INV-001 | CONFIRMED | 12000</code> lines.</div>
         <div><code>POST /api/simulate-reply</code>: <code>{"{ campaign_id, invite_id, text }"}</code> feeds a creator reply without real email.</div>
-        <div><code>POST /api/inbound</code>: Resend <code>email.received</code> webhook (real replies).</div>
+        <div><code>POST /api/inbound</code>: Resend <code>email.received</code> webhook (real replies are also polled every minute).</div>
         <div><code>GET /api/tick</code>: runs reminders, timeouts and the summary (called every minute).</div>
         <div><code>GET /api/health</code>: shows the mode (live/mock email, AI, database).</div>
       </div>

@@ -66,11 +66,9 @@ export async function startCampaign(roster: ParsedRoster, fileName: string | nul
 export async function reportFileProblem(errors: string[], managerEmails: string[], fileName: string | null) {
   const repo = getRepo();
   const campaign = await repo.createCampaign({ file_name: fileName, status: "rejected", errors, completed_at: nowIso() });
-  const text =
-    `Hi,\n\nThe creator roster${fileName ? ` "${fileName}"` : ""} could not be processed, so no emails were sent to any creator.\n\n` +
-    `Please fix the following and upload it again:\n\n${errors.map((e) => `- ${e}`).join("\n")}\n\n- Glowleaf creator outreach`;
+  const t = templates.fileError(errors, fileName);
   for (const to of managerEmails) {
-    await sendEmail({ to, subject: "Creator outreach: roster file has problems", text, kind: "file_error", campaignId: campaign.id });
+    await sendEmail({ ...t, to, kind: "file_error", campaignId: campaign.id });
   }
   return campaign;
 }
@@ -294,12 +292,11 @@ export async function maybeFinishCampaign(campaignId: string): Promise<boolean> 
   }
   const allText: string[] = [];
   for (const [mgr, list] of byManager) {
-    const text = list
+    const lines = list
       .sort((a, b) => a.invite_id.localeCompare(b.invite_id, undefined, { numeric: true }))
-      .map(summaryLine)
-      .join("\n");
-    allText.push(text);
-    await sendEmail({ to: mgr, subject: "Creator outreach summary", text, kind: "summary", campaignId });
+      .map(summaryLine);
+    allText.push(lines.join("\n"));
+    await sendEmail({ ...templates.summary(lines), to: mgr, kind: "summary", campaignId });
   }
   await repo.updateCampaign(campaignId, { summary_text: allText.join("\n") });
   return true;
