@@ -128,7 +128,9 @@ main { max-width: 1160px; margin: 0 auto; padding: 36px 20px 72px; animation: pa
 
 .grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; align-items: start; }
 .grid2.dash { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
-@media (max-width: 960px) { .grid2, .grid2.dash { grid-template-columns: 1fr; } }
+@media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 1180px) { .grid2.dash { grid-template-columns: 1fr; } }
+td .sub { overflow-wrap: anywhere; }
 h2.section { font-size: 22px; margin: 40px 0 14px; }
 .card h2 { font-size: 20px; margin-bottom: 14px; }
 
