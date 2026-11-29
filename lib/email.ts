@@ -13,6 +13,13 @@ export function replyToFor(inv: Pick<Invitation, "id">): string | undefined {
   return `reply+${inv.id}@${domain}`;
 }
 
+let lastSend = 0;
+async function throttle() {
+  const wait = lastSend + 600 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastSend = Date.now();
+}
+
 export interface OutgoingEmail {
   to: string;
   subject: string;
@@ -30,7 +37,11 @@ export async function sendEmail(e: OutgoingEmail): Promise<{ ok: boolean; id?: s
 
   if (emailMode() === "live") {
     try {
-      const res = await fetch("https://api.resend.com/emails", {
+      // Resend allows ~2 requests/second: space calls out and retry on 429.
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await throttle();
+        res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
@@ -43,7 +54,11 @@ export async function sendEmail(e: OutgoingEmail): Promise<{ ok: boolean; id?: s
           text: e.text,
           ...(e.replyTo ? { reply_to: e.replyTo } : {}),
         }),
-      });
+        });
+        if (res.status !== 429) break;
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+      }
+      res = res!;
       const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
       if (!res.ok) {
         delivery = `failed: ${data.message || res.status}`;

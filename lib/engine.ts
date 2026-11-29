@@ -55,12 +55,10 @@ export async function startCampaign(roster: ParsedRoster, fileName: string | nul
   const invitations = await repo.insertInvitations(rows);
 
   // Every creator is offered the standard fee on file.
-  await Promise.all(
-    invitations.map((inv) => {
-      const t = templates.offer(inv);
-      return sendEmail({ ...t, to: inv.creator_email, kind: "offer", campaignId: campaign.id, invitationId: inv.id, replyTo: replyToFor(inv) });
-    })
-  );
+  for (const inv of invitations) {
+    const t = templates.offer(inv);
+    await sendEmail({ ...t, to: inv.creator_email, kind: "offer", campaignId: campaign.id, invitationId: inv.id, replyTo: replyToFor(inv) });
+  }
   return { campaign, invitations };
 }
 
