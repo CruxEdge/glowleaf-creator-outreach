@@ -132,7 +132,11 @@ export function fallbackAnalyze(inv: Invitation, raw: string): ReplyAnalysis {
 
 /** Remove quoted previous messages and signatures from an email reply. */
 export function stripQuoted(text: string): string {
-  const lines = (text || "").replace(/\r\n/g, "\n").split("\n");
+  let src = (text || "").replace(/\r\n/g, "\n");
+  // Gmail/Outlook "On <date> <name> wrote:" headers, possibly wrapped over two lines.
+  const hdr = src.search(/(^|\n)\s*On [^\n]{0,200}(\n[^\n]{0,200})?wrote:\s*(\n|$)/);
+  if (hdr > 0) src = src.slice(0, hdr);
+  const lines = src.split("\n");
   const out: string[] = [];
   for (const line of lines) {
     if (/^\s*On .+wrote:\s*$/i.test(line)) break;
