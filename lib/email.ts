@@ -1,22 +1,29 @@
 import { getRepo } from "./db";
+import { getAccount, oauthConfigured, plusAlias, smtpSend } from "./gmail";
 import type { Invitation, MessageKind } from "./types";
 import { badge, buttons, callout, codeBlock, esc, facts, h, layout, mailto, p, quote, stats, summaryTable } from "./emailHtml";
 
-/** OUTPUT step: send an email via Resend (or log it in mock mode) and record it. */
+/** OUTPUT step: send an email through the connected Gmail account (SMTP + OAuth), or log it in mock mode. */
 
-export const emailMode = () => (process.env.RESEND_API_KEY ? "live" : "mock");
-const FROM = () => process.env.EMAIL_FROM || "Glowleaf Partnerships <outreach@glowleaf.example>";
+/** "live" once a Gmail account is connected at /settings; otherwise "mock" (emails are logged, not sent). */
+export async function emailMode(): Promise<"live" | "mock"> {
+  if (!oauthConfigured()) return "mock";
+  try {
+    return (await getAccount()) ? "live" : "mock";
+  } catch {
+    return "mock";
+  }
+}
 
-/** Address creators reply to. Plus-addressing lets us route each reply to its invitation. */
-export function replyToFor(inv: Pick<Invitation, "id">): string | undefined {
-  const domain = process.env.INBOUND_DOMAIN;
-  if (!domain) return undefined;
-  return `reply+${inv.id}@${domain}`;
+/** Address creators reply to: a plus-alias of the connected Gmail, so replies land in the same inbox. */
+export async function replyToFor(inv: Pick<Invitation, "id">): Promise<string | undefined> {
+  const acc = await getAccount().catch(() => null);
+  return acc ? plusAlias(acc.email, inv.id) : undefined;
 }
 
 let lastSend = 0;
 async function throttle() {
-  const wait = lastSend + 600 - Date.now();
+  const wait = lastSend + 300 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastSend = Date.now();
 }
@@ -36,44 +43,19 @@ export async function sendEmail(e: OutgoingEmail): Promise<{ ok: boolean; id?: s
   let delivery = "mock";
   let providerId: string | undefined;
   let result: { ok: boolean; id?: string; error?: string } = { ok: true };
+  const acc = oauthConfigured() ? await getAccount().catch(() => null) : null;
 
-  if (emailMode() === "live") {
+  if (acc) {
     try {
-      // Resend allows ~2 requests/second: space calls out and retry on 429.
-      let res: Response | null = null;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        await throttle();
-        res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: FROM(),
-          to: [e.to],
-          subject: e.subject,
-          text: e.text,
-          ...(e.html ? { html: e.html } : {}),
-          ...(e.replyTo ? { reply_to: e.replyTo } : {}),
-        }),
-        });
-        if (res.status !== 429) break;
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-      }
-      res = res!;
-      const data = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
-      if (!res.ok) {
-        delivery = `failed: ${data.message || res.status}`;
-        result = { ok: false, error: data.message || `HTTP ${res.status}` };
-      } else {
-        delivery = "sent";
-        providerId = data.id;
-        result = { ok: true, id: data.id };
-      }
+      await throttle();
+      const inReplyTo = e.invitationId ? await getRepo().lastOutboundId(e.invitationId).catch(() => null) : null;
+      providerId = await smtpSend(acc, { to: e.to, subject: e.subject, text: e.text, html: e.html, replyTo: e.replyTo, inReplyTo });
+      delivery = "sent";
+      result = { ok: true, id: providerId };
     } catch (err) {
-      delivery = `failed: ${(err as Error).message}`;
+      delivery = `failed: ${(err as Error).message}`.slice(0, 300);
       result = { ok: false, error: (err as Error).message };
+      console.error("Gmail send failed:", (err as Error).message);
     }
   }
 
@@ -84,7 +66,7 @@ export async function sendEmail(e: OutgoingEmail): Promise<{ ok: boolean; id?: s
       direction: "out",
       kind: e.kind,
       to_email: e.to,
-      from_email: FROM(),
+      from_email: acc?.email || "glowleaf (mock)",
       subject: e.subject,
       body: e.text,
       provider_id: providerId ?? null,
@@ -128,7 +110,7 @@ function prettyDate(d: string | null) {
 }
 /** One-tap reply buttons: open the creator's mail app with a reply already written. */
 function replyButtons(inv: Invitation, subject: string, yes: { label: string; body: string }, no = true) {
-  const to = replyToFor(inv);
+  const to = (inv as Invitation & { reply_to?: string }).reply_to;
   if (!to) return "";
   const re = `Re: ${subject}`;
   const list = [{ label: yes.label, href: mailto(to, re, yes.body), primary: true }];

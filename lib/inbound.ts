@@ -1,10 +1,13 @@
 import { getRepo } from "./db";
 import { handleReply } from "./engine";
+import { bodyText, getAccount, getFull, header, listRecent, oauthConfigured, PLUS_RE } from "./gmail";
 import type { Invitation } from "./types";
 
-/** INPUT step for replies: fetch a received email from Resend and route it to its invitation. */
+/**
+ * INPUT step for replies: read the connected Gmail inbox and route each reply
+ * sent to you+gl-<invitation-id>@... to its invitation. Runs every minute.
+ */
 
-const UUID_RE = /reply\+([0-9a-f-]{36})@/i;
 const INV_RE = /\[\s*(INV-[A-Za-z0-9_-]+)\s*\]/i;
 
 export const bareEmail = (s: string | undefined | null) => {
@@ -13,87 +16,66 @@ export const bareEmail = (s: string | undefined | null) => {
   return (m ? m[1] : s).trim().toLowerCase();
 };
 
-function htmlToText(html: string) {
+export function htmlToText(html: string) {
   return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|blockquote|li)>/gi, "\n")
     .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "")
+    .replace(/<div class="gmail_quote[\s\S]*$/i, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li)>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-interface ReceivedEmail {
-  id: string;
-  from?: string;
-  to?: string[];
-  subject?: string;
-  text?: string | null;
-  html?: string | null;
-  received_for?: string[];
-}
-
-async function fetchReceived(id: string): Promise<ReceivedEmail | null> {
-  const res = await fetch(`https://api.resend.com/emails/receiving/${id}`, {
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-  });
-  if (!res.ok) return null;
-  return (await res.json()) as ReceivedEmail;
-}
-
-export async function resolveInvitation(toList: string[], subject: string, from: string): Promise<Invitation | null> {
+export async function resolveInvitation(addresses: string[], subject: string, from: string): Promise<Invitation | null> {
   const repo = getRepo();
-  for (const to of toList) {
-    const m = to.match(UUID_RE);
+  for (const a of addresses) {
+    const m = a.match(PLUS_RE);
     if (m) {
       const inv = await repo.getInvitation(m[1].toLowerCase());
       if (inv) return inv;
     }
   }
+  // Fallback: [INV-xxx] in the subject + sender address.
   const inviteId = subject.match(INV_RE)?.[1] || null;
-  const candidates = await repo.findOpenInvitations(inviteId, from || null);
-  if (!candidates.length) return null;
-  return candidates.find((c) => c.state !== "final") || candidates[0];
+  if (!inviteId || !from) return null;
+  const candidates = await repo.findOpenInvitations(inviteId, from);
+  return candidates.find((c) => c.state !== "final") || candidates[0] || null;
 }
 
-/** Process one received email id (idempotent). */
-export async function processReceivedEmail(emailId: string, hint?: Partial<ReceivedEmail>) {
+export async function pollGmail() {
+  if (!oauthConfigured()) return [];
+  const acc = await getAccount();
+  if (!acc) return [];
   const repo = getRepo();
-  if (!(await repo.markInboundSeen(emailId))) return { ok: true, duplicate: true };
-  const full = (await fetchReceived(emailId)) || ({ id: emailId, ...hint } as ReceivedEmail);
-  const from = bareEmail(full.from || hint?.from);
-  const subject = full.subject || hint?.subject || "";
-  const to = [...(full.to || hint?.to || []), ...(full.received_for || [])];
-  const body = full.text || (full.html ? htmlToText(full.html) : "") || "";
-
-  const inv = await resolveInvitation(to, subject, from);
-  if (!inv) return { ok: true, unmatched: true, from, subject };
-  return handleReply(inv.id, body, { from, subject, providerId: emailId });
-}
-
-/** Safety net if the webhook is missed: poll recent received emails. */
-export async function pollReceived(limit = 50) {
-  if (!process.env.RESEND_API_KEY) return [];
-  const res = await fetch(`https://api.resend.com/emails/receiving?limit=${limit}`, {
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-  });
-  if (!res.ok) return [];
-  const data = (await res.json()) as { data?: ReceivedEmail[] };
-  const out = [];
-  // oldest first so threads are processed in order
-  for (const e of (data.data || []).slice().reverse()) {
-    if (!e?.id) continue;
-    const created = Date.parse((e as { created_at?: string }).created_at || "");
-    if (created && Date.now() - created > 6 * 3600 * 1000) continue; // ignore old mail
+  const recent = await listRecent(acc, 40);
+  const results: unknown[] = [];
+  // oldest first so a thread is processed in order
+  for (const meta of recent.reverse()) {
+    const addrs = ["To", "Cc", "Delivered-To"].map((h) => header(meta, h)).join(",");
+    const subject = header(meta, "Subject");
+    const from = bareEmail(header(meta, "From"));
+    const isAlias = PLUS_RE.test(addrs);
+    const looksLikeReply = isAlias || (INV_RE.test(subject) && /^re:/i.test(subject) && from !== acc.email);
+    if (!looksLikeReply) continue;
+    if (!(await repo.markInboundSeen(`gmail:${meta.id}`))) continue;
     try {
-      out.push(await processReceivedEmail(e.id, e));
+      const inv = await resolveInvitation(addrs.split(","), subject, from);
+      if (!inv) { results.push({ id: meta.id, unmatched: true }); continue; }
+      const full = await getFull(acc, meta.id);
+      const { text, html } = bodyText(full);
+      const body = text || htmlToText(html);
+      results.push(await handleReply(inv.id, body, { from, subject, providerId: `gmail:${meta.id}` }));
     } catch (err) {
-      out.push({ ok: false, error: (err as Error).message });
+      await repo.unmarkInboundSeen(`gmail:${meta.id}`);
+      results.push({ id: meta.id, ok: false, error: (err as Error).message });
     }
   }
-  return out;
+  return results;
 }

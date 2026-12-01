@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         status: "active",
         campaign_id: campaign.id,
-        email_mode: emailMode(),
+        email_mode: await emailMode(),
         sent_to_creators: invitations.length,
         invitations: invitations.map((i) => ({
           invite_id: i.invite_id,

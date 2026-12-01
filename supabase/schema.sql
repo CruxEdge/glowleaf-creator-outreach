@@ -67,6 +67,14 @@ create table if not exists glowleaf_inbound_seen (
   created_at timestamptz not null default now()
 );
 
+-- Connected Gmail account (OAuth refresh token) and other app settings.
+create table if not exists glowleaf_settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table glowleaf_settings enable row level security;
 alter table glowleaf_campaigns enable row level security;
 alter table glowleaf_invitations enable row level security;
 alter table glowleaf_messages enable row level security;

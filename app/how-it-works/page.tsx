@@ -28,9 +28,9 @@ const actors: { name: string; role: string; cells: (string | null)[] }[] = [
     cells: [null, null, null, null, "Extracts intent, fee asked, exclusivity / usage-rights flags as JSON", null],
   },
   {
-    name: "Resend",
-    role: "Sends and receives email",
-    cells: ["Creator reply arrives → webhook", "Fetches reply text", null, null, null, "Sends [INV-x] emails to creators and manager"],
+    name: "Gmail (Google OAuth)",
+    role: "Sends via SMTP, receives via Gmail API",
+    cells: ["Creator reply lands in inbox (you+gl-<id>@)", "Gmail API fetches reply text", null, null, null, "SMTP (XOAUTH2) sends [INV-x] emails to creators and manager"],
   },
   {
     name: "Creator",
@@ -83,7 +83,7 @@ export default function HowItWorks() {
         <div><code>POST /api/campaigns</code>: upload the roster as <code>multipart/form-data</code> with field <code>file</code> (.xlsx in the template format). Also accepts a raw .xlsx body or JSON <code>{"{ creators: [...], invitations: [...] }"}</code>. Returns <code>201</code> with <code>campaign_id</code>, or <code>400</code> with <code>errors[]</code> (nothing sent to creators).</div>
         <div><code>GET /api/campaigns/:id</code>: invitations, email log and summary lines. Add <code>?format=text</code> for plain <code>INV-001 | CONFIRMED | 12000</code> lines.</div>
         <div><code>POST /api/simulate-reply</code>: <code>{"{ campaign_id, invite_id, text }"}</code> feeds a creator reply without real email.</div>
-        <div><code>POST /api/inbound</code>: Resend <code>email.received</code> webhook (real replies are also polled every minute).</div>
+        <div><code>/settings</code>: connect the Gmail account with Google OAuth. Replies are read from that inbox every minute.</div>
         <div><code>GET /api/tick</code>: runs reminders, timeouts and the summary (called every minute).</div>
         <div><code>GET /api/health</code>: shows the mode (live/mock email, AI, database).</div>
       </div>

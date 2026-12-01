@@ -25,6 +25,12 @@ export interface Repo {
   listMessages(campaignId: string): Promise<Message[]>;
   /** Returns true if this inbound email id was not seen before. */
   markInboundSeen(emailId: string): Promise<boolean>;
+  /** Undo markInboundSeen (when processing failed and should be retried). */
+  unmarkInboundSeen(emailId: string): Promise<void>;
+  getSetting(key: string): Promise<unknown | null>;
+  setSetting(key: string, value: unknown | null): Promise<void>;
+  /** Message-ID of the latest email we sent for an invitation (for threading). */
+  lastOutboundId(invitationId: string): Promise<string | null>;
 }
 
 class SupabaseRepo implements Repo {
@@ -108,6 +114,24 @@ class SupabaseRepo implements Repo {
       throw new Error("Database error: " + res.error.message);
     }
     return true;
+  }
+  async unmarkInboundSeen(emailId: string) {
+    await this.sb.from("glowleaf_inbound_seen").delete().eq("email_id", emailId);
+  }
+  async getSetting(key: string) {
+    const d = this.check(await this.sb.from("glowleaf_settings").select("value").eq("key", key).maybeSingle()) as { value: unknown } | null;
+    return d?.value ?? null;
+  }
+  async setSetting(key: string, value: unknown | null) {
+    if (value === null) this.check(await this.sb.from("glowleaf_settings").delete().eq("key", key));
+    else this.check(await this.sb.from("glowleaf_settings").upsert({ key, value, updated_at: new Date().toISOString() }));
+  }
+  async lastOutboundId(invitationId: string) {
+    const d = this.check(
+      await this.sb.from("glowleaf_messages").select("provider_id").eq("invitation_id", invitationId).eq("direction", "out")
+        .not("provider_id", "is", null).order("created_at", { ascending: false }).limit(1)
+    ) as { provider_id: string }[];
+    return d[0]?.provider_id ?? null;
   }
 }
 
@@ -212,6 +236,21 @@ class MemoryRepo implements Repo {
     if (this.seen.has(emailId)) return false;
     this.seen.add(emailId);
     return true;
+  }
+  async unmarkInboundSeen(emailId: string) {
+    this.seen.delete(emailId);
+  }
+  settings = new Map<string, unknown>();
+  async getSetting(key: string) {
+    return this.settings.get(key) ?? null;
+  }
+  async setSetting(key: string, value: unknown | null) {
+    if (value === null) this.settings.delete(key);
+    else this.settings.set(key, value);
+  }
+  async lastOutboundId(invitationId: string) {
+    const m = this.messages.filter((x) => x.invitation_id === invitationId && x.direction === "out" && x.provider_id).pop();
+    return m?.provider_id ?? null;
   }
 }
 

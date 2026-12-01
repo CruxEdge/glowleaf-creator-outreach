@@ -56,8 +56,9 @@ export async function startCampaign(roster: ParsedRoster, fileName: string | nul
 
   // Every creator is offered the standard fee on file.
   for (const inv of invitations) {
-    const t = templates.offer(inv);
-    await sendEmail({ ...t, to: inv.creator_email, kind: "offer", campaignId: campaign.id, invitationId: inv.id, replyTo: replyToFor(inv) });
+    const replyTo = await replyToFor(inv);
+    const t = templates.offer({ ...inv, reply_to: replyTo } as Invitation);
+    await sendEmail({ ...t, to: inv.creator_email, kind: "offer", campaignId: campaign.id, invitationId: inv.id, replyTo });
   }
   return { campaign, invitations };
 }
@@ -219,15 +220,16 @@ export async function handleReply(invitationId: string, rawText: string, meta: {
 async function sendDecisionEmails(inv: Invitation, emails: Outgoing[]) {
   for (const e of emails) {
     if (e.to === "creator" && inv.opted_out) continue;
+    const replyTo = e.to === "creator" ? await replyToFor(inv) : undefined;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const t = (templates[e.template] as any)(inv, ...(e.args || []));
+    const t = (templates[e.template] as any)({ ...inv, reply_to: replyTo }, ...(e.args || []));
     await sendEmail({
       ...t,
       to: e.to === "creator" ? inv.creator_email : inv.manager_email,
       kind: e.template === "declineAck" || e.template === "politeNo" || e.template === "unclearClose" ? "decline" : (e.template as never),
       campaignId: inv.campaign_id,
       invitationId: inv.id,
-      replyTo: e.to === "creator" ? replyToFor(inv) : undefined,
+      replyTo,
     });
   }
 }
@@ -253,8 +255,9 @@ export async function tick(now = Date.now()) {
       } else if (!inv.reminder_sent && waited >= t.reminderAfter) {
         if (await repo.updateInvitation(inv.id, inv.version, { reminder_sent: true, awaiting_since: new Date(now).toISOString() })) {
           if (!inv.opted_out) {
-            const tpl = templates.reminder(inv);
-            await sendEmail({ ...tpl, to: inv.creator_email, kind: "reminder", campaignId: c.id, invitationId: inv.id, replyTo: replyToFor(inv) });
+            const replyTo = await replyToFor(inv);
+            const tpl = templates.reminder({ ...inv, reply_to: replyTo } as Invitation);
+            await sendEmail({ ...tpl, to: inv.creator_email, kind: "reminder", campaignId: c.id, invitationId: inv.id, replyTo });
           }
           report.push(`${inv.invite_id}: reminder sent`);
         }

@@ -47,21 +47,29 @@ Excel workbook with two sheets (see `public/Glowleaf_Input_Template.xlsx`):
 | POST | `/api/campaigns` | Upload roster: `multipart/form-data` field `file` (.xlsx). Also accepts raw .xlsx body or JSON `{creators, invitations}`. `201` + `campaign_id`, or `400` + `errors[]` |
 | GET | `/api/campaigns/:id` | Invitations, email log, summary lines (`?format=text` for plain lines) |
 | POST | `/api/simulate-reply` | `{campaign_id, invite_id, text}`: feed a creator reply without real email |
-| POST | `/api/inbound` | Resend `email.received` webhook |
+| GET | `/settings` | Connect / disconnect the Gmail account (Google OAuth) |
 | GET/POST | `/api/tick` | Reminders, timeouts, summary (runs every minute via Supabase pg_cron) |
 | GET | `/api/health` | Mode check |
 
 ## Stack
 
-Next.js 15 (App Router) on Vercel · Supabase Postgres · Resend (send + receive) · OpenRouter LLM · exceljs.
+Next.js 15 (App Router) on Vercel · Supabase Postgres · Gmail with Google OAuth 2.0 (SMTP XOAUTH2 to send, Gmail API to read replies) · OpenRouter LLM · exceljs.
 
-Replies are routed by plus-addressed reply-to (`reply+<invitation-uuid>@inbound-domain`), with a fallback match on `[INV-xxx]` in the subject plus the sender address.
+### Email: Gmail + Google OAuth
+
+The brand manager connects her Gmail once at `/settings` (protected by `ADMIN_KEY`). The app stores only the OAuth refresh token (scope `https://mail.google.com/`), never a password.
+
+- **Send:** `smtp.gmail.com:465` with XOAUTH2 (nodemailer). Follow-ups carry `In-Reply-To`, so each creator sees one thread.
+- **Receive:** each email's Reply-To is a plus-alias of the connected address (`you+gl-<invitation-uuid>@domain`). Replies land in the same inbox, and the Gmail API reads them every minute. Fallback match: `[INV-xxx]` in the subject plus the sender address.
+- Without a connected account the app runs in mock mode: emails are logged on the dashboard, not sent.
+
+**Google Cloud setup:** create a project, enable the Gmail API, configure the OAuth consent screen (Internal for a Workspace account, or External + yourself as a test user), create an OAuth client of type *Web application* with redirect URI `<APP_URL>/api/google/callback`, then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` and `ADMIN_KEY`.
 
 ## Run locally
 
 ```bash
 npm install
-cp .env.example .env.local   # fill in keys; leave RESEND_API_KEY empty for mock email mode
+cp .env.example .env.local   # fill in keys; without a connected Gmail the app runs in mock email mode
 npm run dev
 npm test                     # in-memory test suite (valid + invalid rosters, full negotiation)
 ```

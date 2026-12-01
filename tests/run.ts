@@ -6,8 +6,10 @@ import { MemoryRepo, setRepo } from "../lib/db";
 import { parseRosterBuffer } from "../lib/roster";
 import { startCampaign, handleReply, tick, campaignView, reportFileProblem } from "../lib/engine";
 import { extractFee } from "../lib/ai";
+import { resolveInvitation } from "../lib/inbound";
+import { plusAlias } from "../lib/gmail";
 
-delete process.env.RESEND_API_KEY;
+delete process.env.GOOGLE_CLIENT_ID;
 delete process.env.SUPABASE_URL;
 
 type Sheet = { name: string; rows: unknown[][] };
@@ -159,6 +161,19 @@ async function test(name: string, fn: () => Promise<void>) {
     const res = await handleReply(invitations[0].id, "Yes, confirmed! Excited to work with Glowleaf.");
     assert.equal(res.status, "CONFIRMED");
     assert.equal((await repo.getInvitation(invitations[0].id))!.agreed_fee, 10000);
+  });
+
+  await test("gmail plus-alias routes a reply to its invitation", async () => {
+    const repo = new MemoryRepo();
+    setRepo(repo);
+    const r = await parseRosterBuffer(await book([{ name: "Creators", rows: creators }, { name: "Invitations", rows: [IH, inv("INV-001", "C001")] }]));
+    const { invitations } = await startCampaign(r.roster!, "t.xlsx");
+    const alias = plusAlias("akshat_gurnani@pg27.mesaschool.co", invitations[0].id);
+    assert.match(alias, /^akshat_gurnani\+gl-[0-9a-f-]{36}@pg27\.mesaschool\.co$/);
+    const found = await resolveInvitation([`Glowleaf <${alias}>`], "Re: something", "riya@example.com");
+    assert.equal(found?.id, invitations[0].id);
+    const bySubject = await resolveInvitation(["x@y.com"], "Re: [INV-001] Collaboration invite", "riya@example.com");
+    assert.equal(bySubject?.id, invitations[0].id);
   });
 
   console.log(`\n${passed} tests passed`);
