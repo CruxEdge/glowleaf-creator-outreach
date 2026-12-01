@@ -33,6 +33,31 @@ export function htmlToText(html: string) {
     .trim();
 }
 
+const baseOf = (email: string) => {
+  const [l, d] = email.toLowerCase().split("@");
+  return `${(l || "").split("+")[0]}@${d || ""}`;
+};
+
+/**
+ * Demo/self-test case: when the creators are plus-aliases of the connected
+ * mailbox (you+riya@...), Gmail sends your reply to the alias instead of the
+ * Reply-To. Treat "Re: [INV-x]" sent from the mailbox to that invitation's
+ * creator address as the creator's reply.
+ */
+async function resolveSelfReply(addresses: string[], subject: string, from: string, mailbox: string): Promise<Invitation | null> {
+  if (baseOf(from) !== baseOf(mailbox)) return null;
+  const inviteId = subject.match(INV_RE)?.[1];
+  if (!inviteId || !/^\s*re:/i.test(subject)) return null;
+  const to = addresses.map(bareEmail).filter(Boolean);
+  for (const addr of to) {
+    if (baseOf(addr) !== baseOf(mailbox)) continue;
+    const c = await getRepo().findOpenInvitations(inviteId, addr);
+    const hit = c.find((x) => x.state !== "final") || c[0];
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export async function resolveInvitation(addresses: string[], subject: string, from: string): Promise<Invitation | null> {
   const repo = getRepo();
   for (const a of addresses) {
@@ -62,16 +87,17 @@ export async function pollGmail() {
     const subject = header(meta, "Subject");
     const from = bareEmail(header(meta, "From"));
     const isAlias = PLUS_RE.test(addrs);
-    const looksLikeReply = isAlias || (INV_RE.test(subject) && /^re:/i.test(subject) && from !== acc.email);
+    const looksLikeReply = isAlias || (INV_RE.test(subject) && /^\s*re:/i.test(subject));
     if (!looksLikeReply) continue;
     if (!(await repo.markInboundSeen(`gmail:${meta.id}`))) continue;
     try {
-      const inv = await resolveInvitation(addrs.split(","), subject, from);
+      const list = addrs.split(",");
+      const inv = (await resolveSelfReply(list, subject, from, acc.email)) || (baseOf(from) === baseOf(acc.email) && !isAlias ? null : await resolveInvitation(list, subject, from));
       if (!inv) { results.push({ id: meta.id, unmatched: true }); continue; }
       const full = await getFull(acc, meta.id);
       const { text, html } = bodyText(full);
       const body = text || htmlToText(html);
-      results.push(await handleReply(inv.id, body, { from, subject, providerId: `gmail:${meta.id}` }));
+      results.push(await handleReply(inv.id, body, { from: baseOf(from) === baseOf(acc.email) ? inv.creator_email : from, subject, providerId: `gmail:${meta.id}` }));
     } catch (err) {
       await repo.unmarkInboundSeen(`gmail:${meta.id}`);
       results.push({ id: meta.id, ok: false, error: (err as Error).message });
